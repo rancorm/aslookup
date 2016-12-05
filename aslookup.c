@@ -21,9 +21,8 @@
 #include <unistd.h>
 #include <errno.h>
 
-#include <limits.h>		/* For is_asn function */
-
-#include <stdbool.h>		/* Get me some bool, and true/false globals. */
+/* For is_asn function */
+#include <limits.h>
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -33,9 +32,18 @@
 #include <sys/types.h>
 #include <netdb.h>
 
+#ifndef TRUE
+#define TRUE 1
+#endif
+
+#ifndef FALSE
+#define FALSE 0
+#endif
+
 /* Limits */
 #define ASLOOKUP_ASN_MIN 1
-#define ASLOOKUP_ASN_MAX 65535
+#define ASLOOKUP_ASN_MAX 64511
+/* Private AS range 64512-65535 */
 #define ASLOOKUP_TTL_OUT 64
 
 /* Query types */
@@ -46,7 +54,13 @@
 #define ASLOOKUP_QUERY_TYPE_PEER 0x4
 
 #define ASLOOKUP_QUERY_SUCCESS 0x0
-#define ASLOOKUP_QUERY_FAILURE_LOOKUP 0x1
+#define ASLOOKUP_QUERY_FAILURE 0x1
+
+#define ASLOOKUP_INIT_SUCCESS 0x0
+#define ASLOOKUP_INIT_FAILURE 0x1
+
+#define ASLOOKUP_DNS_QUERY_A 0x1
+#define ASLOOKUP_DNS_QUERY_TXT 0x10
 
 /* Team Cymru zone information */
 #define ASLOOKUP_ZONE_DOMAIN "cymru.com"
@@ -55,8 +69,8 @@
 #define ASLOOKUP_ZONE_ORIGIN6 "origin6."ASLOOKUP_ZONE_ASN
 #define ASLOOKUP_ZONE_PEER "peer."ASLOOKUP_ZONE_ASN
 
-#define ASLOOKUP_EXIT_SUCCESS 0
-#define ASLOOKUP_EXIT_FAILURE 1
+#define ASLOOKUP_EXIT_SUCCESS 0x0
+#define ASLOOKUP_EXIT_FAILURE 0x1
 
 /* Usual getopt stuff */
 #define ASLOOKUP_GETOPT_NONE 0x0
@@ -85,7 +99,7 @@ struct as_zone {
 	0, NULL
 };
 
-/* */
+/* aslookup application */
 typedef struct as_pack {
 	/* Socket to send DNS packets */
 	int s;
@@ -95,10 +109,6 @@ typedef struct as_pack {
 
 	/* Application options */
 	unsigned char options;
-
-	/* Source and destination structures */
-	struct sockaddr_in dst, src;
-	socklen_t dstlen, srclen;
 } as_pack_t;
 
 /* DNS Header */
@@ -196,15 +206,19 @@ resolv(const char *host, const char *serv, int family, int socktype) {
 }
 
 char *
-hostname2nn(unsigned char *dns, unsigned char *hostname) {
+hostname2nn(unsigned char *dns, unsigned char *hostname, size_t hsize) {
 	int lock, i;
+	int hlen;
 
 	lock = 0;
 
-	strcat((char *)hostname, ".");
+	/* Append . (period) to hostname */
+	strncat(hostname, ".", hsize);
+
+	hlen = strlen(hostname);
 
 	/* Loop over hostname */
-	for (i = 0; i < strlen((char *)hostname); i++) {
+	for (i = 0; i < hlen; i++) {
 		/* Each time we incounter a period calculate it's length */
 		if (hostname[i] == '.') {
 			*dns++ = i - lock;
@@ -303,7 +317,7 @@ is_asn(char *str) {
 	if (len > 2) {
 		/* Check for aAsS characters at the beginning of str */
 		if (toupper(str[0]) != 'A' || toupper(str[1]) != 'S') {
-			return false;
+			return TRUE;
 		}
 		
 		/* Convert string to long */
@@ -311,108 +325,184 @@ is_asn(char *str) {
 		number = strtol(&str[2], &end, 10);
 		
 		/* Check if conversion failed */
-		if ((errno = ERANGE && (number == LONG_MAX || number == LONG_MIN))
-			|| (errno != 0 && number == 0)) {
-			return false;
+		if ((errno = ERANGE &&
+			(number == LONG_MAX || number == LONG_MIN)) ||
+			(errno != 0 && number == 0)) {
+			return FALSE;
 		}
-		
+
 		/* No digits found */
 		if (end == str) {
-			return false;
+			return FALSE;
 		}
 
 		/* If the digits we found were between ASLOOKUP_ASN_MIN and ASLOOKUP_ASN_MAX */
-		if (number >= ASLOOKUP_ASN_MIN && number <= ASLOOKUP_ASN_MAX) {
+		if (number >= ASLOOKUP_ASN_MIN &&
+			number <= ASLOOKUP_ASN_MAX) {
 #ifdef EBUG
 			pr("AS number: %ld\n", number);
 #endif /* EBUG */
-			/* Setting end to 0 will remove any non digit from the rest of the string */
-			*end = '\0';
-			return true;
+			return TRUE;
 		}
-
-		return false;
-	} else {
-		return false;
 	}
+	
+	return FALSE;
 }
 
 int
 aslookup_init(as_pack_t *pack) {
+	pack->s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+
+	if (pack->s < 0) {
+		return ASLOOKUP_INIT_FAILURE;
+	}
+
 #ifdef EBUG
-	printf("aslookup_init(%p): done\n", pack);
+	printf("aslookup_init: done\n");
 #endif /* EBUG */
+
+	return ASLOOKUP_INIT_SUCCESS;
 }
 
 void
 aslookup_done(as_pack_t *pack) {
 #ifdef EBUG
-	printf("aslookup_done(%p): done\n", pack);
+	printf("aslookup_done: done\n");
 #endif /* EBUG */
-}
 
-void
-aslookup_dst(as_pack_t *pack, u_long dst_ip) {
-	struct sockaddr_in *sin = (struct sockaddr_in *)&pack->dst;
-	sin->sin_addr.s_addr = dst_ip;
-}
-
-void
-aslookup_src(as_pack_t *pack, u_long src_ip) {
-	struct sockaddr_in *sin = (struct sockaddr_in *)&pack->src;
-	sin->sin_addr.s_addr = src_ip;
+	close(pack->s);
 }
 
 char *
 ai2a(struct addrinfo *ai) {
 	struct sockaddr_in *sin;
+
 	sin = (struct sockaddr_in *)ai->ai_addr;
+
 	return (inet_ntoa((struct in_addr)sin->sin_addr));
 }
 
 int
 aslookup_query(as_pack_t *pack, char *query) {
-	char *nn, *zserver;
+	unsigned char buf[65535], *nn, *qname, *zserver, *qans;
+	struct sockaddr_in *ans, dest;
+	struct as_dns_hdr *dns_hdr;
+	struct as_dns_question *dns_q;
+	struct addrinfo *zone_ai;
+	unsigned int nn_len;
 	/* Query packet size */
+	/* Query for A record, what size of packet? */
 	int packet_size = 8 + 12 + 27;
 	int type = pack->query_type;
-	struct addrinfo *ai;
+	int i;
+
 #ifdef EBUG
 	int index;
 #endif /* EBUG */	
 
-	/* Convert query type to server */
+	/* Convert query type to zone server */
 	zserver = q2z(type);
 
 #ifdef EBUG
 	fprintf(stderr, "Sending query '%s' to '%s'\n", query, zserver);
 #endif /* EBUG */
 
-	/* Resolve destination zone server hostname */
-	ai = resolv(zserver, NULL, AF_UNSPEC, SOCK_DGRAM);
+	/* Resolve destination zone server hostname to IP address */
+	zone_ai = resolv(zserver, NULL, AF_UNSPEC, SOCK_DGRAM);
 
-	if (ai == NULL) {
-		return ASLOOKUP_QUERY_FAILURE_LOOKUP;
+	if (zone_ai == NULL) {
+		return ASLOOKUP_QUERY_FAILURE;
 	}
 
-	/* Start build of query packet */	
+	/* Allocate memory for build of DNS name using name compression */ 
+	/* len+1 for query and appending . that hostname2nn has to do */
+	//nn_len = strlen(query) + 1;
+	//nn = (char *)malloc(nn_len);
 
-	nn = (char *)malloc(strlen(query) + 1);
-	hostname2nn(nn, query);
-	
+	/* Check for allocation and length */
+	//if (nn == NULL || nn_len != (strlen(query) + 1)) {
 #ifdef EBUG
-	fprintf(stderr, "Sending query to DNS server '%s'\n", ai2a(ai));
-	fprintf(stderr, "%s: ", __PRETTY_FUNCTION__);
+	//	fprintf(stderr, "%s: malloc() failure", __PRETTY_FUNCTION__);
+#endif /* EBUG */
+	//	return ASLOOKUP_QUERY_FAILURE;
+	//}
+	
+	/* Build destination sockaddr from zone query */
+	ans = (struct sockaddr_in *)zone_ai->ai_addr;
+
+	dest.sin_family = AF_INET;
+	dest.sin_port = htons(53);
+	dest.sin_addr.s_addr = ans->sin_addr.s_addr;
+
+	/* Build query packet */
+	dns_hdr = (struct as_dns_hdr *)&buf;
+	dns_hdr->id = (unsigned short)htons(getpid());
+	dns_hdr->qr = 0;
+	dns_hdr->opcode = 0;
+	dns_hdr->aa = 0;
+	dns_hdr->tc = 0;
+	dns_hdr->rd = 1;
+	dns_hdr->ra = 0;
+	dns_hdr->z = 0;
+	dns_hdr->ad = 0;
+	dns_hdr->cd = 0;
+	dns_hdr->rcode = 0;
+	dns_hdr->q_count = htons(1);
+	dns_hdr->ans_count = 0;
+	dns_hdr->auth_count = 0;
+	dns_hdr->add_count = 0;
+
+	/* Query section */
+	qname = (unsigned char *)&buf[sizeof(struct as_dns_hdr)];
+
+	/* Convert query hostname to DNS name notation */	
+	hostname2nn(qname, query, sizeof(buf) - sizeof(struct as_dns_hdr));
+
+#ifdef EBUG
+	fprintf(stderr, "Sending query to DNS server '%s'\n", ai2a(zone_ai));
+	fprintf(stderr, "Sending query:");
 
 	/* Output domain string */
-	for (index = 0; index < strlen(nn) + 1; index++) {
-		fprintf(stderr, "%.2x ", nn[index]);
+	for (index = 0; index < strlen(qname) + 1; index++) {
+		fprintf(stderr, "%.2x ", qname[index]);
 	}
 
 	fprintf(stderr, "\n");
 #endif /* EBUG */
 
-	/* Build query portion of DNS packet */
+	/* Question */
+	dns_q = (struct as_dns_question *)&buf[sizeof(struct as_dns_hdr) + strlen(qname) + 1];
+	dns_q->qtype = htons(ASLOOKUP_DNS_QUERY_TXT);
+	dns_q->qclass = htons(1);
+
+	if (sendto(pack->s, (char *)buf, sizeof(struct as_dns_hdr) + 
+		(strlen((const char *)qname) + 1) + 
+		sizeof(struct as_dns_question), 0, (struct sockaddr *)&dest, sizeof(dest)) < 0) {
+#ifdef EBUG
+		fprintf(stderr, "Error sending query");
+#endif /* EBUG */
+
+		return ASLOOKUP_QUERY_FAILURE;
+    	}
+
+	/* Receive answers */
+	i = sizeof(dest);
+	printf("\nReceiving answer...");
+
+	if (recvfrom(pack->s, (char *)buf, 65536, 0, (struct sockaddr *)&dest, (socklen_t *)&i) < 0) {
+        	perror("recvfrom");
+	}
+
+	dns_hdr = (struct as_dns_hdr *)buf;
+
+	/* Move head of DNS header and question */
+ 	qans = &buf[sizeof(struct as_dns_hdr) + (strlen((const char *)qname) + 1) + sizeof(struct as_dns_question)];
+ 
+	printf("\nThe response contains:\n");
+	printf("\n %d Questions", ntohs(dns_hdr->q_count));
+	printf("\n %d Answers", ntohs(dns_hdr->ans_count));
+	printf("\n %d Authoritative Servers", ntohs(dns_hdr->auth_count));
+	printf("\n %d Additional records\n\n", ntohs(dns_hdr->add_count));
 
 	/* Output written bytes if verbose is enabled */
 	if (pack->options & ASLOOKUP_GETOPT_VERBOSE) {
@@ -420,8 +510,8 @@ aslookup_query(as_pack_t *pack, char *query) {
 	}
 	
 	/* Always clean up after ourselves */
-	freeaddrinfo(ai);
-	free(nn);
+	freeaddrinfo(zone_ai);
+	// free(nn);
 
 	return ASLOOKUP_QUERY_SUCCESS;
 }
@@ -432,8 +522,8 @@ extern int optopt;
 /* Application entry point */
 int
 main(int argc, char *argv[]) {
-	int opt;
-	bool is_ip = false;
+	int opt, index;
+	int is_ip = FALSE;
 	char *query;	
 
 	/* aslookup app structure */
@@ -488,49 +578,58 @@ main(int argc, char *argv[]) {
 	argv += optind;
 	argc -= optind;
 
+#ifdef EBUG
+	fprintf(stderr, "argc: %d\n", argc);
+
+	/* Current version only sends one question per DNS packet */
+	/* future version, will send multiple questions per DNS packet */
+	for (index = 0; index < argc; index++) {
+		fprintf(stderr, "argv[%d] = [%s]\n", index, argv[index]);
+	}
+#endif /* EBUG */
+
 	/* Only need one argument. IP address or AS number. */
 	if (argc == 1) {
-		char *number = argv[0];
-		is_ip = isdigit(number[0]);
+		char *query = argv[0];
+		is_ip = isdigit(query[0]);
 		
 		/* Found number, assume IP address. */
 		if (is_ip) {
 			/* Reverse the input */
-			char *revip = rev(number);
+			char *revip = rev(query);
 
-			printf("Reverse input: %s\n", revip);
-			
+#ifdef EBUG
+			fprintf(stderr, "Reverse input: %s\n", revip);
+#endif /* EBUG */	
+
 			/* free memory, if some was given */
 			if (revip) {
 				free(revip);
 			}
 
-			/* How to determine IPv4 vs IPv6 */
+			/* How to determine IPv4 vs IPv6? Or just like the command line options handle it? */
 			pack.query_type = ASLOOKUP_QUERY_TYPE_ORIGIN;
 		} else {
 			/* Test for valid AS number */
-			if (is_asn(number) == false) {
-				usage(argv0);
+			if (is_asn(query) == FALSE) {
+				fprintf(stderr, "%s: '%s' invalid AS. Try again.\n", query, argv0);
 				
-				pr("%s: invalid asn!\n", argv0);
+				usage(argv0);
+				exit(ASLOOKUP_EXIT_FAILURE);
 			}
-		
+	
+#ifdef EBUG
+			fprintf(stderr, "Valid ASN found in query '%s'\n", query);	
+#endif /* EBUG */
+	
 			pack.query_type = ASLOOKUP_QUERY_TYPE_ASN;
 		}
 
 		aslookup_init(&pack);
 	
-		/* Resolve zone hostname */
-		u_long dst_ip = 0;
-		u_long src_ip = 0;
-			
-		/* Set source and destination */
-		aslookup_src(&pack, src_ip);
-		aslookup_dst(&pack, dst_ip);
-		
-		pr("Sending query for AS %s...\n", number);
+		pr("Sending query for '%s'...\n", query);
 
-		aslookup_query(&pack, number);
+		aslookup_query(&pack, query);
 		aslookup_done(&pack);
 	} else {
 		usage(argv0);
