@@ -161,8 +161,8 @@ usage(char *pname) {
 	printf("  -6\tIPv6 to ASN\n");
 	printf("  -a\tASN Lookup\n");
 	printf("  -p\tRetrieve Peers\n");
-	printf("  -v\tVerbose\n");
 	printf("  -V\tVersion\n");
+	printf("  -v\tVerbose\n");
 	printf("  -h\tHelp\n\n");
 	printf("Author: Jonathan Cormier <jonathan@cormier.co>\n");
 }
@@ -237,6 +237,16 @@ ai2a(struct addrinfo *ai) {
 	return (inet_ntoa((struct in_addr)sin->sin_addr));
 }
 
+const unsigned char *
+print_rdata(const unsigned char *data) {
+	u_int8_t chars = data[0];
+	const unsigned char *ptr = data + 1;
+
+	printf("%.*s\n", chars, ptr);
+
+	return ptr + chars;
+}
+
 int
 parse_handle(ns_msg *handle) {
 	int an_count = ns_msg_count(*handle, ns_s_an);
@@ -253,8 +263,7 @@ parse_handle(ns_msg *handle) {
 		}
 
 		rr_rdata = ns_rr_rdata(rr);
-		
-		printf("%s\n", rr_rdata);
+		print_rdata(rr_rdata);
 	}
 }
 
@@ -262,6 +271,7 @@ int
 aslookup_query(as_pack_t *pack, char *query) {
 	HEADER *hdr;
 	unsigned char buf[65535], qhost[256], *zserver;
+	char *q;
 	struct sockaddr_in *ans, dest;
 	ns_msg handle;
 	ns_rr rr;
@@ -277,9 +287,17 @@ aslookup_query(as_pack_t *pack, char *query) {
 	// printf("Server: %s\n", zserver);
 	// printf("Address: %s#%d", ai2a(zone_ai), ntohs(dest.sin_port));
 	
+	q = query;
+
+	if (pack->query_type == ASLOOKUP_QUERY_TYPE_ORIGIN ||
+		pack->query_type == ASLOOKUP_QUERY_TYPE_ORIGIN6) {
+		char *r = rev(q);
+		q = r;
+	} 
+
 	memset(buf, 0, sizeof(buf));
 
-	len = res_querydomain(query, zserver, C_IN, T_TXT, buf, sizeof(buf));
+	len = res_querydomain(q, zserver, C_IN, T_TXT, buf, sizeof(buf));
 	hdr = (HEADER *)buf;
 
 	/* Initialize message handle */
@@ -289,12 +307,17 @@ aslookup_query(as_pack_t *pack, char *query) {
 
 	parse_handle(&handle);
 
-	printf("Query successful\n");
-
 	if (pack->options & ASLOOKUP_GETOPT_VERBOSE) {
 		printf("Sent query\n");
 	}
+
+	if (pack->query_type == ASLOOKUP_QUERY_TYPE_ORIGIN ||
+		pack->query_type == ASLOOKUP_QUERY_TYPE_ORIGIN6) {
+		free(q);
+	}
 	
+	printf("Query successful\n");
+
 	return ASLOOKUP_QUERY_SUCCESS;
 }
 
