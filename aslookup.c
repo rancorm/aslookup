@@ -209,18 +209,18 @@ ai2a(struct addrinfo *ai) {
 	return (inet_ntoa((struct in_addr)sin->sin_addr));
 }
 
-const unsigned char *
+void
 print_rdata(const unsigned char *data) {
 	u_int8_t chars = data[0];
 	const unsigned char *ptr = data + 1;
-	int len = strlen(data);
+	int len = strlen(ptr);
 
-	printf("%.*s\n", chars, ptr);
+#ifdef EBUG
+	fprintf(stderr, "[D] chars: %d, len: %d\n", chars, len);
+#endif /* EBUG */
 
-	if (ptr + chars < data + len) {
-		return ptr + chars;
-	} else {
-		return NULL;
+	if (chars == len) {	
+		printf("%.*s\n", chars, ptr);
 	}
 }
 
@@ -229,7 +229,6 @@ parse_handle(ns_msg *handle) {
 	int an_count = ns_msg_count(*handle, ns_s_an);
 	ns_rr rr;
 	int rr_ret, i;
-	unsigned char dbuf[4096];
 	const unsigned char *rr_rdata;
 
 	for (i = 0; i < an_count; i++) {
@@ -241,8 +240,8 @@ parse_handle(ns_msg *handle) {
 
 		rr_rdata = ns_rr_rdata(rr);
 
-		/* This doing the job? */	
-		for (rr_rdata = ns_rr_rdata(rr); rr_rdata != NULL; rr_rdata = print_rdata(rr_rdata));
+		/* Will there be multiple rdata structures? */
+		print_rdata(rr_rdata);
 	}
 }
 
