@@ -1,7 +1,7 @@
 /**
 *
-* aslookup.c : IP-ASN and vice versa
-* Author: Jonathan Cormier <jonathan@cormier.co>
+* aslookup version 0.1, Copyright (C) 2016 Jonathan Cormier <jonathan@cormier.co>
+* License details can be found in LICENSE file.
 *
 * Command line tool to resolve BGP Autonmous System (AS) numbers
 * and resolve IP address to their orign AS, and maybe some simple tracing.
@@ -11,6 +11,11 @@
 * If one wants to find the origin AS of an Internet Protocol (IP) address, just do:
 *
 * $ aslookup 8.8.8.8
+* 15169 | 8.8.8.0/24 | US | arin |
+* $ aslookup AS15169
+* 15169 | US | arin | 2000-03-30 | GOOGLE - Google Inc., US
+*
+* More information can be found @ https://cormier.co/aslookup
 *
 **/
 #include <stdio.h>
@@ -75,39 +80,6 @@ resolv(const char *host, const char *serv, int family, int socktype) {
 	}
 
 	return(res);
-}
-
-void
-hostname2nn(unsigned char *dns, unsigned char *hostname) {
-	int lock, i;
-	int hlen;
-
-	lock = 0;
-	hlen = strlen(hostname);
-
-	/* Loop over hostname */
-	for (i = 0; i < hlen; i++) {
-		/* Each time we incounter a period calculate it's length */
-		if (hostname[i] == '.') {
-			*dns++ = i - lock;
-
-			/* Copy part to dns */			
-			for (;lock < i; lock++) {
-				*dns++ = hostname[lock];
-			}
-
-			/* Increase lock count */
-			lock++;
-		}
-	}
-
-	/* Terminate */
-	*dns++ = '\0';
-}
-
-void
-nn2hostname(unsigned char *dns, unsigned char *hostname) {
-	
 }
 
 void
@@ -224,7 +196,7 @@ aslookup_init(as_pack_t *pack) {
 void
 aslookup_done(as_pack_t *pack) {
 #ifdef EBUG
-	printf("aslookup_done: done\n");
+	fprintf(stderr, "[D] aslookup_done: done\n");
 #endif /* EBUG */
 }
 
@@ -241,10 +213,15 @@ const unsigned char *
 print_rdata(const unsigned char *data) {
 	u_int8_t chars = data[0];
 	const unsigned char *ptr = data + 1;
+	int len = strlen(data);
 
 	printf("%.*s\n", chars, ptr);
 
-	return ptr + chars;
+	if (ptr + chars < data + len) {
+		return ptr + chars;
+	} else {
+		return NULL;
+	}
 }
 
 int
@@ -263,7 +240,9 @@ parse_handle(ns_msg *handle) {
 		}
 
 		rr_rdata = ns_rr_rdata(rr);
-		print_rdata(rr_rdata);
+
+		/* This doing the job? */	
+		for (rr_rdata = ns_rr_rdata(rr); rr_rdata != NULL; rr_rdata = print_rdata(rr_rdata));
 	}
 }
 
@@ -282,15 +261,15 @@ aslookup_query(as_pack_t *pack, char *query) {
 	zserver = q2z(type);
 
 #ifdef EBUG
-	fprintf(stderr, "[D] Built query: %s\n", qhost);
+	fprintf(stderr, "[D] Query: %s\n", query);
 #endif /* EBUG */	
 	// printf("Server: %s\n", zserver);
 	// printf("Address: %s#%d", ai2a(zone_ai), ntohs(dest.sin_port));
 	
 	q = query;
 
-	if (pack->query_type == ASLOOKUP_QUERY_TYPE_ORIGIN ||
-		pack->query_type == ASLOOKUP_QUERY_TYPE_ORIGIN6) {
+	if (type == ASLOOKUP_QUERY_TYPE_ORIGIN ||
+		type == ASLOOKUP_QUERY_TYPE_ORIGIN6) {
 		char *r = rev(q);
 		q = r;
 	} 
@@ -311,14 +290,41 @@ aslookup_query(as_pack_t *pack, char *query) {
 		printf("Sent query\n");
 	}
 
-	if (pack->query_type == ASLOOKUP_QUERY_TYPE_ORIGIN ||
-		pack->query_type == ASLOOKUP_QUERY_TYPE_ORIGIN6) {
+	if (type == ASLOOKUP_QUERY_TYPE_ORIGIN ||
+		type == ASLOOKUP_QUERY_TYPE_ORIGIN6) {
 		free(q);
 	}
 	
-	printf("Query successful\n");
-
 	return ASLOOKUP_QUERY_SUCCESS;
+}
+
+int
+aslookup_simple_query(as_pack_t *pack, unsigned char *query) {
+		if (pack->query_type == ASLOOKUP_QUERY_TYPE_NONE) {
+			/* Attempt to detect type of query, if none set using command line options. */
+			int bwd = isdigit(query[0]);
+	
+			/* Found number, assume IP address. */
+			if (bwd) {
+				/* How to determine IPv4 vs IPv6? Or just like the command line options handle it? */
+				pack->query_type = ASLOOKUP_QUERY_TYPE_ORIGIN;
+			} else {
+				/* Test for valid AS number */
+				if (is_asn(query) == FALSE) {
+					fprintf(stderr, "'%s' invalid AS. Try again.\n", query);	
+				}
+	
+#ifdef EBUG
+				fprintf(stderr, "[D] Valid ASN found in query '%s'\n", query);	
+#endif /* EBUG */
+	
+				pack->query_type = ASLOOKUP_QUERY_TYPE_ASN;
+			}
+		}
+
+		if (aslookup_query(pack, query) < 0) {
+			fprintf(stderr, "%s: lookup failure: %s\n", __PRETTY_FUNCTION__, query);
+		}
 }
 
 extern char *optarg;
@@ -329,14 +335,16 @@ int
 main(int argc, char *argv[]) {
 	int opt, index;
 	int bwd = FALSE;
-	char *query;	
+	int is_term = TRUE;
+	unsigned char *query, buf[256];
+	char *token;
 
 	/* aslookup app structure */
-	/* on the stack for now, move to heap later) */
 	as_pack_t pack;
 
 	char *argv0 = argv[0];
 	pack.options = ASLOOKUP_GETOPT_NONE;
+	pack.query_type = ASLOOKUP_QUERY_TYPE_NONE;
 
 	/* Parse options */
 	while ((opt = getopt(argc, argv, ASLOOKUP_GETOPTS)) != -1) {
@@ -353,25 +361,20 @@ main(int argc, char *argv[]) {
 			case '4':
 				pack.query_type = ASLOOKUP_QUERY_TYPE_ORIGIN;
 				break;
+			case 'L':
+				pack.options |= ASLOOKUP_GETOPT_LOOKUP;
+				break;
 			case 'v':
 				pack.options |= ASLOOKUP_GETOPT_VERBOSE;
 				break;
 			case 'V':
 				pr_version();
 				exit(ASLOOKUP_EXIT_SUCCESS);
+			case 'z':
+				pr_zones();
+				exit(ASLOOKUP_EXIT_SUCCESS);	
 			case 'h': {
 				usage(argv0);
-
-				/* Output zone information */
-				if (optarg) {
-					switch(*optarg) {
-						case 'h':
-							pr_zones();
-						default:
-							break;
-					}
-				}
-
 				exit(ASLOOKUP_EXIT_SUCCESS);
 			}
 			default:
@@ -383,8 +386,11 @@ main(int argc, char *argv[]) {
 	argv += optind;
 	argc -= optind;
 
+	/* Check for stdin tty */
+	is_term = isatty(fileno(stdin));
+
 #ifdef EBUG
-	fprintf(stderr, "[D] argc: %d\n", argc);
+	fprintf(stderr, "[D] argc: %d, term: %d\n", argc, is_term);
 
 	/* Current version only sends one question per DNS packet */
 	/* future version, will send multiple questions per DNS packet */
@@ -392,51 +398,42 @@ main(int argc, char *argv[]) {
 		fprintf(stderr, "[D] argv[%d] = [%s]\n", index, argv[index]);
 	}
 #endif /* EBUG */
-
-	/* Only need one argument. IP address or AS number. */
-	if (argc == 1) {
-		char *query = argv[0];
-		
-		/* Attempt to detect type of query, if none set using command line options. */
-		if (pack.query_type == ASLOOKUP_QUERY_TYPE_NONE) {
-			bwd = isdigit(query[0]);
-			
-			/* Found number, assume IP address. */
-			if (bwd) {
-				/* How to determine IPv4 vs IPv6? Or just like the command line options handle it? */
-				pack.query_type = ASLOOKUP_QUERY_TYPE_ORIGIN;
-			} else {
-				/* Test for valid AS number */
-				if (is_asn(query) == FALSE) {
-					fprintf(stderr, "%s: '%s' invalid AS. Try again.\n", query, argv0);				
-
-					usage(argv0);
-					exit(ASLOOKUP_EXIT_FAILURE);
-				}
 	
-#ifdef EBUG
-				fprintf(stderr, "[D] Valid ASN found in query '%s'\n", query);	
-#endif /* EBUG */
-	
-				pack.query_type = ASLOOKUP_QUERY_TYPE_ASN;
-			}
-		}
-
-		if (aslookup_init(&pack) < 0) {
-			fprintf(stderr, "aslookup_init: failed to initialize");
-			exit(ASLOOKUP_EXIT_FAILURE);		
-		}
-
-		if (aslookup_query(&pack, query) < 0) {
-			fprintf(stderr, "aslookup_query: lookup failure");
-			exit(ASLOOKUP_EXIT_FAILURE);		
-		}
-
-		aslookup_done(&pack);
-	} else {
+	/* Verify arguments and term */
+	if (argc < 1 && is_term) {
 		usage(argv0);
+		exit(ASLOOKUP_EXIT_SUCCESS);
+	}
+	
+	if (aslookup_init(&pack) < 0) {
+		fprintf(stderr, "aslookup_init: failed to initialize\n");
+		exit(ASLOOKUP_EXIT_FAILURE);		
 	}
 
+	if (is_term == FALSE) {
+		fread(buf, sizeof(buf), 1, stdin);	
+	
+		for (token = strtok(buf, " "); token; token = strtok(NULL, " ")) {
+			query = token;
+
+                	if (aslookup_simple_query(&pack, query) < 0) {
+                        	fprintf(stderr, "aslookup_query: lookup failure: %s\n", query);
+                	}
+		}
+	}
+
+	/* Loop through possible queries... */
+	for (query = argv[0], index = 0; index < argc; index++) {
+		/* Update query */
+		query = argv[index];
+
+		if (aslookup_simple_query(&pack, query) < 0) {
+                        fprintf(stderr, "aslookup_query: lookup failure: %s\n", query);
+		}
+	}
+
+	aslookup_done(&pack);
+	
 	exit(ASLOOKUP_EXIT_SUCCESS);
 }
 

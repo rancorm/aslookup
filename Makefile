@@ -1,8 +1,13 @@
+#
+# Simple aslookup Makefile
+#
 CC=gcc
+#CFLAGS=
+# Uncomment the following line to include DEBUG code
 CFLAGS=-DEBUG
 LDFLAGS=-lresolv
-DEPS = aslookup.h
-OBJ = aslookup.o
+DEPS=aslookup.h
+OBJ=aslookup.o
 
 %.o: %.c
 	$(CC) -c -o $@ $< $(CFLAGS)

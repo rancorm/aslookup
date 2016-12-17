@@ -25,9 +25,6 @@
 #define ASLOOKUP_INIT_SUCCESS		0
 #define ASLOOKUP_INIT_FAILURE 		-1
 
-#define ASLOOKUP_DNS_QUERY_A 		1
-#define ASLOOKUP_DNS_QUERY_TXT		16
-
 /* Team Cymru zone information */
 #define ASLOOKUP_ZONE_DOMAIN "cymru.com"
 #define ASLOOKUP_ZONE_ASN "asn."ASLOOKUP_ZONE_DOMAIN
@@ -47,10 +44,11 @@
 #define ASLOOKUP_GETOPT_6		16
 #define ASLOOKUP_GETOPT_ASN		32
 #define ASLOOKUP_GETOPT_PEER		64
+/* Future features? */
 #define ASLOOKUP_GETOPT_LOOKUP		128
 
-#define ASLOOKUP_GETOPTS "46apVvh::"
-#define ASLOOKUP_ARGS "46apVvh"
+#define ASLOOKUP_GETOPTS ":46apVvhz"
+#define ASLOOKUP_ARGS "46apVvhz"
 
 #define ASLOOKUP_VERSION "0.1"
 
@@ -77,59 +75,3 @@ typedef struct as_pack {
 	/* Application options */
 	unsigned char options;
 } as_pack_t;
-
-/* DNS Header */
-struct as_dns_hdr {
-	u_short id;
-
-	u_char rd:1;
-	u_char tc:1;
-	u_char aa:1;
-	u_char opcode:4;
-	u_char qr:1;
-	u_char rcode:4;
-	u_char cd:1;
-	u_char ad:1;
-	u_char z:1;
-
-	/* Recursion available */
-	u_char ra:1;
-	
-	/* Number of questions */
-	u_short q_count;
-	/* Number of answers */
-	u_short ans_count;
-	/* Number of authority entries */
-	u_short auth_count;
-	/* Number of resource entries */
-	u_short add_count;
-};
-
-/* DNS Question */
-struct as_dns_question {
-	u_short qtype;
-	u_short qclass;
-};
-
-/* DNS Query */
-struct as_dns_query {
-	u_char *name;
-	struct as_dns_question *question;
-};
-
-/* DNS Resource Data (packed) */
-#pragma pack(push, 1)
-struct as_dns_rdata {
-	u_short type;
-	u_short _class;
-	u_int ttl;
-	u_short data_len;
-};
-#pragma pack(pop)
-
-/* DNS Resource Record */
-struct as_dns_rr {
-	u_char *name;
-	struct as_dns_rdata *resource;
-	u_char *rdata; 
-};
