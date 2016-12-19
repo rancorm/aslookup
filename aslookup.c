@@ -299,8 +299,8 @@ aslookup_query(as_pack_t *pack, char *query) {
 
 int
 aslookup_simple_query(as_pack_t *pack, unsigned char *query) {
+		/* Attempt to detect type of query, if one wasn't specificially set.*/
 		if (pack->query_type == ASLOOKUP_QUERY_TYPE_NONE) {
-			/* Attempt to detect type of query, if none set using command line options. */
 			int bwd = isdigit(query[0]);
 	
 			/* Found number, assume IP address. */

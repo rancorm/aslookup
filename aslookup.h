@@ -1,3 +1,6 @@
+#ifndef _ASLOOKUP_H
+#define _ASLOOKUP_H 1
+
 #ifndef TRUE
 #define TRUE 1
 #endif
@@ -75,3 +78,5 @@ typedef struct as_pack {
 	/* Application options */
 	unsigned char options;
 } as_pack_t;
+
+#endif /* _ASLOOKUP_H */
