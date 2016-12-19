@@ -261,9 +261,11 @@ aslookup_query(as_pack_t *pack, char *query) {
 
 #ifdef EBUG
 	fprintf(stderr, "[D] Query: %s\n", query);
-#endif /* EBUG */	
-	// printf("Server: %s\n", zserver);
-	// printf("Address: %s#%d", ai2a(zone_ai), ntohs(dest.sin_port));
+#endif /* EBUG */
+
+	if (pack->options & ASLOOKUP_GETOPT_VERBOSE) {	
+		printf("Zone: %s\n", zserver);
+	}
 	
 	q = query;
 
