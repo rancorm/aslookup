@@ -44,6 +44,21 @@
 
 #include "aslookup.h"
 
+void
+strip(char *str) {
+    char *p2 = str;
+
+    while(*str != '\0') {
+        if(*str != '\t' && *str != '\n') {
+            *p2++ = *str++;
+        } else {
+            ++str;
+        }
+    }
+
+    *p2 = '\0';
+}
+
 /* Query type to zone */
 char *
 q2z(int type) {
@@ -393,8 +408,6 @@ main(int argc, char *argv[]) {
 #ifdef EBUG
 	fprintf(stderr, "[D] argc: %d, term: %d\n", argc, is_term);
 
-	/* Current version only sends one question per DNS packet */
-	/* future version, will send multiple questions per DNS packet */
 	for (index = 0; index < argc; index++) {
 		fprintf(stderr, "[D] argv[%d] = [%s]\n", index, argv[index]);
 	}
@@ -415,6 +428,8 @@ main(int argc, char *argv[]) {
 		fread(buf, sizeof(buf), 1, stdin);	
 	
 		for (token = strtok(buf, " "); token; token = strtok(NULL, " ")) {
+			/* Strip newlines */
+			strip(token);
 			query = token;
 
                 	if (aslookup_simple_query(&pack, query) < 0) {
@@ -423,7 +438,7 @@ main(int argc, char *argv[]) {
 		}
 	}
 
-	/* Loop through possible queries... */
+	/* Loop through possible command line queries... */
 	for (query = argv[0], index = 0; index < argc; index++) {
 		/* Update query */
 		query = argv[index];
