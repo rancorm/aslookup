@@ -190,7 +190,7 @@ is_asn(char *str) {
 		if (number >= ASLOOKUP_ASN_MIN &&
 			number <= ASLOOKUP_ASN_MAX) {
 #ifdef EBUG
-			fprintf(stderr, "[D] ASN: %ld\n", number);
+			fprintf(stderr, "[debug] ASN: %ld\n", number);
 #endif /* EBUG */
 			return TRUE;
 		}
@@ -204,7 +204,7 @@ aslookup_init(as_pack_t *pack) {
 	res_init();
 
 #ifdef EBUG
-	fprintf(stderr, "[D] aslookup_init: done\n");
+	fprintf(stderr, "[debug] aslookup_init: done\n");
 #endif /* EBUG */
 
 	return ASLOOKUP_INIT_SUCCESS;
@@ -213,7 +213,7 @@ aslookup_init(as_pack_t *pack) {
 void
 aslookup_done(as_pack_t *pack) {
 #ifdef EBUG
-	fprintf(stderr, "[D] aslookup_done: done\n");
+	fprintf(stderr, "[debug] aslookup_done: done\n");
 #endif /* EBUG */
 }
 
@@ -233,10 +233,11 @@ print_rdata(const unsigned char *data) {
 	int len = strlen(ptr);
 
 #ifdef EBUG
-	fprintf(stderr, "[D] chars: %d, len: %d\n", chars, len);
+	fprintf(stderr, "[debug] chars: %d, len: %d\n", chars, len);
 #endif /* EBUG */
 
-	if (chars == len) {	
+	/* String length check */
+	if (chars == (len - 2)) {	
 		printf("%.*s\n", chars, ptr);
 	}
 }
@@ -277,7 +278,7 @@ aslookup_query(as_pack_t *pack, char *query) {
 	zserver = q2z(type);
 
 #ifdef EBUG
-	fprintf(stderr, "[D] Query: %s\n", query);
+	fprintf(stderr, "[debug] Query: %s\n", query);
 #endif /* EBUG */
 
 	if (pack->options & ASLOOKUP_GETOPT_VERBOSE) {	
@@ -333,15 +334,18 @@ aslookup_simple_query(as_pack_t *pack, unsigned char *query) {
 				}
 	
 #ifdef EBUG
-				fprintf(stderr, "[D] Valid ASN found in query '%s'\n", query);	
+				fprintf(stderr, "[debug] Valid ASN found in query '%s'\n", query);	
 #endif /* EBUG */
 	
 				pack->query_type = ASLOOKUP_QUERY_TYPE_ASN;
 			}
 		}
 
-		if (aslookup_query(pack, query) < 0) {
-			fprintf(stderr, "%s: lookup failure: %s\n", __PRETTY_FUNCTION__, query);
+		int query_ret = aslookup_query(pack, query);
+		if (query_ret < 0) {
+			fprintf(stderr, "%s: lookup failure: %d: %s\n",
+				__PRETTY_FUNCTION__, query_ret, query);
+			return query_ret;
 		}
 }
 
@@ -408,10 +412,10 @@ main(int argc, char *argv[]) {
 	is_term = isatty(fileno(stdin));
 
 #ifdef EBUG
-	fprintf(stderr, "[D] argc: %d, term: %d\n", argc, is_term);
+	fprintf(stderr, "[debug] argc: %d, term: %d\n", argc, is_term);
 
 	for (index = 0; index < argc; index++) {
-		fprintf(stderr, "[D] argv[%d] = [%s]\n", index, argv[index]);
+		fprintf(stderr, "[debug] argv[%d] = [%s]\n", index, argv[index]);
 	}
 #endif /* EBUG */
 	
@@ -435,7 +439,7 @@ main(int argc, char *argv[]) {
 			query = token;
 
                 	if (aslookup_simple_query(&pack, query) < 0) {
-                        	fprintf(stderr, "aslookup_query: lookup failure: %s\n", query);
+                        	fprintf(stderr, "aslookup_simple_query: lookup failure: %s\n", query);
                 	}
 		}
 	}
@@ -446,7 +450,7 @@ main(int argc, char *argv[]) {
 		query = argv[index];
 
 		if (aslookup_simple_query(&pack, query) < 0) {
-                        fprintf(stderr, "aslookup_query: lookup failure: %s\n", query);
+                        fprintf(stderr, "aslookup_simple_query: lookup failure: %s\n", query);
 		}
 	}
 
