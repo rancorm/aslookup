@@ -228,17 +228,17 @@ ai2a(struct addrinfo *ai) {
 
 void
 print_rdata(const unsigned char *data) {
-	u_int8_t chars = data[0];
+	u_int8_t numchars = data[0];
 	const unsigned char *ptr = data + 1;
 	int len = strlen(ptr);
 
 #ifdef EBUG
-	fprintf(stderr, "[debug] chars: %d, len: %d\n", chars, len);
+	fprintf(stderr, "[debug] numchars: %d, len: %d\n", numchars, len);
 #endif /* EBUG */
 
 	/* String length check */
-	if (chars == (len - 2)) {	
-		printf("%.*s\n", chars, ptr);
+	if (numchars == len) {	
+		printf("%.*s\n", numchars, ptr);
 	}
 }
 
@@ -342,6 +342,7 @@ aslookup_simple_query(as_pack_t *pack, unsigned char *query) {
 		}
 
 		int query_ret = aslookup_query(pack, query);
+		
 		if (query_ret < 0) {
 			fprintf(stderr, "%s: lookup failure: %d: %s\n",
 				__PRETTY_FUNCTION__, query_ret, query);
